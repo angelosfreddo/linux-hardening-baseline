@@ -1,0 +1,89 @@
+# ==============================================================================
+# Hardened OpenSSH Server Configuration (Debian / Ubuntu Baseline)
+# ==============================================================================
+# Target path: /etc/ssh/sshd_config (or adapt into /etc/ssh/sshd_config.d/99-hardening.conf)
+#
+# IMPORTANT:
+#   1. Ensure a non-root admin user with a working SSH key and sudo access exists
+#      before disabling PasswordAuthentication and PermitRootLogin.
+#   2. Validate syntax before reloading:
+#        sudo sshd -t && sudo systemctl reload ssh
+#   3. Keep your current session open while testing a new SSH login.
+# ==============================================================================
+
+# --- Network & Protocol ---
+Port 22
+AddressFamily any
+ListenAddress 0.0.0.0
+ListenAddress ::
+
+# --- Host Keys (Prefer Modern Ed25519 and RSA >= 3072-bit) ---
+HostKey /etc/ssh/ssh_host_ed25519_key
+HostKey /etc/ssh/ssh_host_rsa_key
+
+# --- Cryptographic Policy (Strong Modern Algorithms for OpenSSH 8.9+ / 9.x) ---
+KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com,aes256-ctr
+MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com,umac-128-etm@openssh.com
+
+# --- Authentication Controls ---
+# Block direct root login completely
+PermitRootLogin no
+
+# Enforce public-key authentication only
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+HostbasedAuthentication no
+IgnoreRhosts yes
+
+# Mitigate brute-force and slow-connection exhaustion
+LoginGraceTime 30
+MaxAuthTries 3
+MaxSessions 2
+MaxStartups 10:30:60
+
+# Restrict which groups or users may authenticate via SSH (uncomment and customize)
+# AllowGroups ssh-users
+# AllowUsers ops-admin
+
+# Optional: Restrict administrative SSH access to a management subnet (RFC 5737 example)
+# Match Address 192.0.2.0/24
+#     AllowGroups ssh-users
+
+# Enable PAM for account/session controls while keeping password auth disabled
+UsePAM yes
+
+# --- Session & Idle Timeouts ---
+# Disconnect idle clients after 10 minutes (300s * 2 missed keepalives)
+ClientAliveInterval 300
+ClientAliveCountMax 2
+TCPKeepAlive no
+
+# --- Attack Surface Reduction (Disable Unused Forwarding & Features) ---
+DisableForwarding yes
+AllowTcpForwarding no
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+GatewayPorts no
+X11Forwarding no
+PermitTunnel no
+PermitUserEnvironment no
+PermitUserRC no
+Compression no
+
+# --- Logging & Auditing ---
+SyslogFacility AUTH
+LogLevel VERBOSE
+PrintMotd no
+PrintLastLog yes
+UseDNS no
+
+# Optional legal warning banner (create /etc/issue.net before enabling)
+# Banner /etc/issue.net
+
+# --- Subsystems ---
+# Uncomment only if SFTP file transfers are required
+Subsystem sftp /usr/lib/openssh/sftp-server -f AUTHPRIV -l INFO

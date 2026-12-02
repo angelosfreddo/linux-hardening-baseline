@@ -1,0 +1,95 @@
+#!/usr/sbin/nft -f
+# ==============================================================================
+# Hardened nftables Baseline Ruleset (Debian / Ubuntu Host Firewall)
+# ==============================================================================
+# Target path: /etc/nftables.conf
+#
+# Validate syntax BEFORE applying:
+#   sudo nft -c -f configs/nftables.conf.example
+#
+# Apply ruleset:
+#   sudo nft -f /etc/nftables.conf
+#
+# WARNING:
+#   - Default policy on input and forward chains is DROP.
+#   - Verify SSH access and out-of-band console recovery in a test VM first.
+#   - Replace RFC 5737 example CIDRs (192.0.2.0/24, 203.0.113.0/24) with your
+#     actual management subnets before restricting SSH by source IP.
+# ==============================================================================
+
+flush ruleset
+
+table inet filter {
+
+    # Optional set of trusted management subnets (RFC 5737 documentation IPs)
+    set mgmt_ipv4 {
+        type ipv4_addr
+        flags interval
+        elements = {
+            192.0.2.0/24,
+            203.0.113.0/24
+        }
+    }
+
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        # 1. Allow all traffic on the loopback interface
+        iifname "lo" accept
+
+        # 2. Drop spoofed packets targeting loopback from non-loopback interfaces
+        iifname != "lo" ip daddr 127.0.0.0/8 counter drop
+        iifname != "lo" ip6 daddr ::1/128 counter drop
+
+        # 3. Drop malformed or untracked invalid connection states early
+        ct state invalid counter drop
+
+        # 4. Allow return traffic for established and related connections
+        ct state established,related accept
+
+        # 5. Allow rate-limited IPv4 ICMP diagnostics (ping, PMTUD, time exceeded)
+        ip protocol icmp icmp type {
+            echo-request,
+            destination-unreachable,
+            time-exceeded,
+            parameter-problem
+        } limit rate 10/second burst 20 packets accept
+
+        # 6. Allow essential IPv6 ICMPv6 (NDP, PMTUD, and rate-limited ping)
+        ip6 nexthdr icmpv6 icmpv6 type {
+            destination-unreachable,
+            packet-too-big,
+            time-exceeded,
+            parameter-problem,
+            nd-router-advert,
+            nd-neighbor-solicit,
+            nd-neighbor-advert
+        } limit rate 20/second burst 40 packets accept
+
+        ip6 nexthdr icmpv6 icmpv6 type echo-request limit rate 10/second burst 20 packets accept
+
+        # 7. Allow SSH (TCP/22) with basic new-connection rate limiting
+        #    For stricter posture, restrict to management CIDRs by replacing
+        #    this rule with the commented ip saddr @mgmt_ipv4 rule below.
+        tcp dport 22 ct state new limit rate 10/minute burst 15 packets accept
+        # ip saddr @mgmt_ipv4 tcp dport 22 ct state new limit rate 10/minute burst 15 packets accept
+
+        # 8. Optional: Allow inbound HTTP/HTTPS on web-facing hosts (uncomment if needed)
+        # tcp dport { 80, 443 } ct state new accept
+
+        # 9. Log and count remaining dropped ingress packets (rate-limited to avoid log floods)
+        limit rate 5/minute burst 10 packets log prefix "nft-input-drop: " flags all counter drop
+        counter drop
+    }
+
+    chain forward {
+        # Default drop forwarding on standalone hosts (non-routers / non-container nodes)
+        type filter hook forward priority filter; policy drop;
+        counter drop
+    }
+
+    chain output {
+        # Allow outbound traffic by default; tighten for high-security egress filtering
+        type filter hook output priority filter; policy accept;
+    }
+}

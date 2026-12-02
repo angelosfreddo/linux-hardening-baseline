@@ -1,0 +1,30 @@
+# Local backups and generated audit artifacts
+backups/
+audit-reports/
+*.bak
+*.orig
+*.old
+*.tmp
+*.log
+*.report
+
+# Environment-specific or sensitive local overrides (never commit real host configs/keys)
+*.local
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# Editor and IDE artifacts
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Operating system metadata
+.DS_Store
+Thumbs.db
+desktop.ini
